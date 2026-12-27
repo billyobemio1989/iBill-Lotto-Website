@@ -1,0 +1,216 @@
+{
+  "entities": {
+    "Draw": {
+      "title": "Draw",
+      "description": "Fetched or manually entered PCSO lotto draw result with pending/confirmed lifecycle.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^(lotto642|megalotto645|superlotto649|grandlotto655|ultralotto658)_\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 40
+        },
+        "gameId": {
+          "type": "string",
+          "enum": [
+            "lotto642",
+            "megalotto645",
+            "superlotto649",
+            "grandlotto655",
+            "ultralotto658"
+          ]
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "drawOrder": {
+          "type": "array",
+          "description": "Winning numbers in draw order (6 ints, or 0 ints when no_result)."
+        },
+        "sorted": {
+          "type": "array",
+          "description": "Sorted winning numbers (6 ints, or 0 ints when no_result)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "confirmed", "no_result"]
+        },
+        "source": {
+          "type": "string",
+          "enum": ["csv", "gma_game", "gma_daily", "manual"]
+        },
+        "sourceUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "fetchedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "confirmedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "confirmedBy": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "gameId",
+        "date",
+        "drawOrder",
+        "sorted",
+        "status",
+        "source",
+        "sourceUrl",
+        "fetchedAt",
+        "updatedAt"
+      ]
+    },
+    "Ticket": {
+      "title": "Ticket",
+      "description": "Private user-saved lotto ticket for matching against confirmed draws.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "gameId": {
+          "type": "string",
+          "enum": [
+            "lotto642",
+            "megalotto645",
+            "superlotto649",
+            "grandlotto655",
+            "ultralotto658"
+          ]
+        },
+        "targetDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "numbers": {
+          "type": "array",
+          "description": "6 unique numbers (standard6) or 12 unique numbers (system12)."
+        },
+        "playType": {
+          "type": "string",
+          "enum": ["standard6", "system12"]
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "gameId",
+        "targetDate",
+        "numbers",
+        "playType",
+        "createdAt"
+      ]
+    },
+    "PoolLock": {
+      "title": "PoolLock",
+      "description": "Server-time-enforced 24-hour System 12 pool generation lock per user per game.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "gameId": {
+          "type": "string",
+          "enum": [
+            "lotto642",
+            "megalotto645",
+            "superlotto649",
+            "grandlotto655",
+            "ultralotto658"
+          ]
+        },
+        "shuffledNumbers": {
+          "type": "array",
+          "description": "12 unique numbers in shuffled display order."
+        },
+        "sortedNumbers": {
+          "type": "array",
+          "description": "12 unique numbers sorted ascending."
+        },
+        "poolSignature": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "maxLength": 64
+        },
+        "generatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lockedUntil": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "gameId",
+        "shuffledNumbers",
+        "sortedNumbers",
+        "poolSignature",
+        "generatedAt",
+        "lockedUntil"
+      ]
+    },
+    "Admin": {
+      "title": "Admin",
+      "description": "Admin role marker document; managed out-of-band only.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 120
+        }
+      },
+      "required": ["email"]
+    }
+  },
+  "firestore": {
+    "/draws/{drawId}": {
+      "schema": { "$ref": "#/entities/Draw" },
+      "description": "Public confirmed lotto draws; pending and no_result records readable and writable only by admins."
+    },
+    "/users/{userId}/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/Ticket" },
+      "description": "Private lotto tickets strictly isolated per authenticated user."
+    },
+    "/users/{userId}/poolLocks/{gameId}": {
+      "schema": { "$ref": "#/entities/PoolLock" },
+      "description": "Non-deletable 24-hour generation lock per user per game enforced via request.time."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/Admin" },
+      "description": "Read-only admin registry preventing client-side privilege escalation."
+    }
+  }
+}

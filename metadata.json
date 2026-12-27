@@ -1,0 +1,8 @@
+{
+  "name": "iBill Lotto",
+  "description": "Mobile-first public website for PCSO lotto results, System 12 weighted pool generator, personal ticket matching, odds math, and statistical pattern exploration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

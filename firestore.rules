@@ -1,0 +1,203 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Reusable Hardened Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidGameId(gameId) {
+      return gameId is string && gameId in [
+        'lotto642',
+        'megalotto645',
+        'superlotto649',
+        'grandlotto655',
+        'ultralotto658'
+      ];
+    }
+
+    function isValidIsoDate(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidDrawDocId(drawId) {
+      return drawId is string
+        && drawId.size() >= 19
+        && drawId.size() <= 40
+        && drawId.matches('^(lotto642|megalotto645|superlotto649|grandlotto655|ultralotto658)_\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Admin check requires verified email matching bootstrap admin or trusted /admins doc
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'billyobemio1989@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidDraw(data, drawId) {
+      return data.keys().hasAll([
+          'id', 'gameId', 'date', 'drawOrder', 'sorted', 'status', 'source', 'sourceUrl', 'fetchedAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'gameId', 'date', 'drawOrder', 'sorted', 'status', 'source', 'sourceUrl', 'fetchedAt',
+          'confirmedAt', 'confirmedBy', 'note', 'updatedAt'
+        ])
+        && data.id is string && data.id == drawId
+        && isValidGameId(data.gameId)
+        && isValidIsoDate(data.date)
+        && data.status is string && data.status in ['pending', 'confirmed', 'no_result']
+        && data.source is string && data.source in ['csv', 'gma_game', 'gma_daily', 'manual']
+        && data.sourceUrl is string && data.sourceUrl.size() <= 300
+        && data.fetchedAt is string && data.fetchedAt.size() >= 10 && data.fetchedAt.size() <= 40
+        && (!('confirmedAt' in data) || (data.confirmedAt is string && data.confirmedAt.size() <= 40))
+        && (!('confirmedBy' in data) || (data.confirmedBy is string && data.confirmedBy.size() <= 120))
+        && (!('note' in data) || (data.note is string && data.note.size() <= 240))
+        && data.drawOrder is list
+        && data.sorted is list
+        && (
+          (data.status == 'no_result' && data.drawOrder.size() == 0 && data.sorted.size() == 0) ||
+          (data.status in ['pending', 'confirmed']
+            && data.drawOrder.size() == 6
+            && data.sorted.size() == 6
+            && data.drawOrder[0] is int && data.drawOrder[0] >= 1 && data.drawOrder[0] <= 58
+            && data.sorted[0] is int && data.sorted[0] >= 1 && data.sorted[0] <= 58)
+        )
+        && data.updatedAt == request.time;
+    }
+
+    function isValidTicket(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'gameId', 'targetDate', 'numbers', 'playType', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'gameId', 'targetDate', 'numbers', 'playType', 'label', 'createdAt'
+        ])
+        && data.userId is string && data.userId == userId && data.userId == request.auth.uid
+        && isValidGameId(data.gameId)
+        && isValidIsoDate(data.targetDate)
+        && data.playType is string && data.playType in ['standard6', 'system12']
+        && data.numbers is list
+        && (
+          (data.playType == 'standard6' && data.numbers.size() == 6) ||
+          (data.playType == 'system12' && data.numbers.size() == 12)
+        )
+        && data.numbers[0] is int && data.numbers[0] >= 1 && data.numbers[0] <= 58
+        && (!('label' in data) || (data.label is string && data.label.size() <= 80))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPoolLock(data, userId, gameId) {
+      return data.keys().hasAll([
+          'userId', 'gameId', 'shuffledNumbers', 'sortedNumbers', 'poolSignature', 'generatedAt', 'lockedUntil'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'gameId', 'shuffledNumbers', 'sortedNumbers', 'poolSignature', 'generatedAt', 'lockedUntil'
+        ])
+        && data.userId is string && data.userId == userId && data.userId == request.auth.uid
+        && isValidGameId(data.gameId) && data.gameId == gameId
+        && data.shuffledNumbers is list && data.shuffledNumbers.size() == 12
+        && data.shuffledNumbers[0] is int && data.shuffledNumbers[0] >= 1 && data.shuffledNumbers[0] <= 58
+        && data.sortedNumbers is list && data.sortedNumbers.size() == 12
+        && data.sortedNumbers[0] is int && data.sortedNumbers[0] >= 1 && data.sortedNumbers[0] <= 58
+        && data.poolSignature is string && data.poolSignature.size() == 64 && data.poolSignature.matches('^[a-f0-9]{64}$')
+        && data.generatedAt == request.time
+        && data.lockedUntil is timestamp
+        && data.lockedUntil >= request.time + duration.value(23, 'h')
+        && data.lockedUntil <= request.time + duration.value(25, 'h');
+    }
+
+    // 4. Collection Rules
+    match /draws/{drawId} {
+      // Confirmed draws are public; pending and no_result require admin access
+      allow get: if isValidDrawDocId(drawId) && (resource.data.status == 'confirmed' || isAdmin());
+      allow list: if resource.data.status == 'confirmed' || isAdmin();
+      allow create: if isAdmin() && isValidDrawDocId(drawId) && isValidDraw(incoming(), drawId);
+      allow update: if isAdmin()
+        && isValidDrawDocId(drawId)
+        && isValidDraw(incoming(), drawId)
+        && incoming().id == existing().id
+        && incoming().gameId == existing().gameId
+        && incoming().date == existing().date
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'drawOrder', 'sorted', 'status', 'source', 'sourceUrl', 'fetchedAt',
+          'confirmedAt', 'confirmedBy', 'note', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidDrawDocId(drawId);
+    }
+
+    match /users/{userId}/tickets/{ticketId} {
+      allow get: if isOwner(userId) && isValidId(ticketId);
+      allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+      allow create: if isVerified()
+        && isOwner(userId)
+        && isValidId(ticketId)
+        && isValidTicket(incoming(), userId)
+        && incoming().createdAt == request.time;
+      allow update: if isVerified()
+        && isOwner(userId)
+        && isValidId(ticketId)
+        && isValidTicket(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().gameId == existing().gameId
+        && incoming().numbers == existing().numbers
+        && incoming().playType == existing().playType
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'targetDate']);
+      allow delete: if isOwner(userId) && isValidId(ticketId);
+    }
+
+    match /users/{userId}/poolLocks/{gameId} {
+      allow get: if isOwner(userId) && isValidGameId(gameId);
+      allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+      allow create: if isVerified()
+        && isOwner(userId)
+        && isValidGameId(gameId)
+        && isValidPoolLock(incoming(), userId, gameId);
+      allow update: if isVerified()
+        && isOwner(userId)
+        && isValidGameId(gameId)
+        && isValidPoolLock(incoming(), userId, gameId)
+        && incoming().userId == existing().userId
+        && incoming().gameId == existing().gameId
+        && request.time >= existing().lockedUntil
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'shuffledNumbers', 'sortedNumbers', 'poolSignature', 'generatedAt', 'lockedUntil'
+        ]);
+      // Prevent deleting lock document to bypass 24-hour cooldown
+      allow delete: if false;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+  }
+}
