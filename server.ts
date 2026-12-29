@@ -118,7 +118,14 @@ const ValidateTicketSchema = z.object({
   playType: z.enum(['standard6', 'system12']),
 });
 
-async function runScheduledFetchForDate(isoDate: string, targetGameId?: GameId, forceRefetchPending = false) {
+async function runScheduledFetchForDate(
+  isoDate: string,
+  targetGameId?: GameId,
+  options: { forceRefetch?: boolean; autoConfirm?: boolean } = {}
+) {
+  const autoConfirm = options.autoConfirm ?? true;
+  const forceRefetch = options.forceRefetch ?? false;
+
   const gamesToRun = targetGameId
     ? isDrawDayForGame(targetGameId, isoDate)
       ? [GAMES[targetGameId]]
@@ -128,7 +135,7 @@ async function runScheduledFetchForDate(isoDate: string, targetGameId?: GameId, 
   const results: Array<{
     gameId: GameId;
     date: string;
-    action: 'skipped_confirmed' | 'skipped_pending' | 'fetched_pending' | 'no_result' | 'error';
+    action: 'skipped_confirmed' | 'skipped_pending' | 'fetched_confirmed' | 'fetched_pending' | 'no_result' | 'error';
     reason?: string;
     record?: DrawRecord;
     attempts: unknown[];
@@ -149,12 +156,31 @@ async function runScheduledFetchForDate(isoDate: string, targetGameId?: GameId, 
     }
 
     const existing = drawsStore.get(game.id, isoDate);
-    if (existing && existing.status === 'pending' && !forceRefetchPending) {
+    // If an older pending record exists and autoConfirm is on, confirm it directly when valid
+    if (existing && existing.status === 'pending' && autoConfirm && existing.drawOrder.length === 6) {
+      const upgraded: DrawRecord = {
+        ...existing,
+        status: 'confirmed',
+        confirmedAt: new Date().toISOString(),
+        confirmedBy: 'auto_gma_fetcher',
+      };
+      const saved = drawsStore.saveAdminConfirmed(upgraded, false);
+      results.push({
+        gameId: game.id,
+        date: isoDate,
+        action: saved.saved ? 'fetched_confirmed' : 'skipped_confirmed',
+        reason: saved.reason ?? 'Upgraded pending result to confirmed.',
+        record: saved.record,
+        attempts: [],
+      });
+      continue;
+    }
+    if (existing && existing.status === 'pending' && !forceRefetch) {
       results.push({
         gameId: game.id,
         date: isoDate,
         action: 'skipped_pending',
-        reason: 'Pending fetched result already awaiting admin confirmation.',
+        reason: 'Pending fetched result already stored.',
         record: existing,
         attempts: [],
       });
@@ -163,11 +189,26 @@ async function runScheduledFetchForDate(isoDate: string, targetGameId?: GameId, 
 
     const outcome = await fetchGameResultFromGma(game.id, isoDate);
     if (outcome.ok && outcome.record) {
-      const saved = drawsStore.saveFetched(outcome.record);
+      const recordToSave: DrawRecord = autoConfirm
+        ? {
+            ...outcome.record,
+            status: 'confirmed',
+            confirmedAt: outcome.fetchedAt,
+            confirmedBy: 'auto_gma_fetcher',
+          }
+        : outcome.record;
+
+      const saved = autoConfirm
+        ? drawsStore.saveAdminConfirmed(recordToSave, false)
+        : drawsStore.saveFetched(recordToSave);
       results.push({
         gameId: game.id,
         date: isoDate,
-        action: saved.saved ? 'fetched_pending' : 'skipped_confirmed',
+        action: saved.saved
+          ? autoConfirm
+            ? 'fetched_confirmed'
+            : 'fetched_pending'
+          : 'skipped_confirmed',
         reason: saved.reason,
         record: saved.record,
         attempts: outcome.attempts,
@@ -206,6 +247,84 @@ async function runScheduledFetchForDate(isoDate: string, targetGameId?: GameId, 
   }
 
   return results;
+}
+
+function getRecentManilaDates(daysBack: number): string[] {
+  const manila = getManilaDateParts();
+  const parsed = parseIsoDate(manila.isoDate);
+  if (!parsed) return [manila.isoDate];
+  const baseMs = Date.UTC(parsed.year, parsed.month - 1, parsed.day);
+  const out: string[] = [];
+  for (let i = daysBack; i >= 0; i--) {
+    const dt = new Date(baseMs - i * 86_400_000);
+    const y = dt.getUTCFullYear();
+    const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+    const d = String(dt.getUTCDate()).padStart(2, '0');
+    out.push(`${y}-${m}-${d}`);
+  }
+  return out;
+}
+
+let autoFetchInFlight = false;
+let lastCatchUpAtMs = 0;
+let lastTodayFetchAtMs = 0;
+
+async function runAutoFetchCycle(includeBackfillCatchUp = false): Promise<void> {
+  if (autoFetchInFlight) return;
+  autoFetchInFlight = true;
+  try {
+    const manila = getManilaDateParts();
+    const nowMs = Date.now();
+    const datesToCheck: string[] = [];
+
+    if (includeBackfillCatchUp || nowMs - lastCatchUpAtMs >= 60 * 60_000) {
+      lastCatchUpAtMs = nowMs;
+      // Check past 3 days for any missed draws (excluding today if before 9:15 PM Manila)
+      const recent = getRecentManilaDates(3);
+      for (const dt of recent) {
+        if (dt === manila.isoDate) {
+          const pastDrawRelease = manila.hour > 21 || (manila.hour === 21 && manila.minute >= 15);
+          if (pastDrawRelease) datesToCheck.push(dt);
+        } else {
+          datesToCheck.push(dt);
+        }
+      }
+    } else {
+      // During post-draw window (9:15 PM - 11:59 PM Manila), retry today's unconfirmed games every 10 minutes
+      const inPostDrawWindow =
+        (manila.hour === 21 && manila.minute >= 15) || manila.hour >= 22;
+      if (inPostDrawWindow && nowMs - lastTodayFetchAtMs >= 10 * 60_000) {
+        lastTodayFetchAtMs = nowMs;
+        datesToCheck.push(manila.isoDate);
+      }
+    }
+
+    for (const dt of datesToCheck) {
+      const outcomes = await runScheduledFetchForDate(dt, undefined, { autoConfirm: true });
+      for (const o of outcomes) {
+        if (o.action === 'fetched_confirmed') {
+          console.log(`[auto-fetch] Confirmed ${o.gameId} for ${o.date}`);
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[auto-fetch] Cycle error:', err instanceof Error ? err.message : String(err));
+  } finally {
+    autoFetchInFlight = false;
+  }
+}
+
+function startAutoFetchScheduler(): void {
+  // Non-blocking startup catch-up (e.g. picks up recent draws published before server boot)
+  setTimeout(() => {
+    void runAutoFetchCycle(true);
+  }, 1500);
+
+  // Check every 5 minutes in Manila time (post-draw retries + hourly catch-up)
+  const timer = setInterval(() => {
+    void runAutoFetchCycle(false);
+  }, 5 * 60_000);
+  timer.unref();
 }
 
 function createApp() {
@@ -467,11 +586,10 @@ function createApp() {
       gameId = parsed.data.gameId;
     }
 
-    const outcomes = await runScheduledFetchForDate(
-      targetDate,
-      gameId,
-      parsed.data.forceRefetchPending ?? true
-    );
+    const outcomes = await runScheduledFetchForDate(targetDate, gameId, {
+      forceRefetch: parsed.data.forceRefetchPending ?? true,
+      autoConfirm: true,
+    });
     res.json({ date: targetDate, outcomes });
   });
 
@@ -498,7 +616,10 @@ function createApp() {
 
     const summary: Array<{ date: string; outcomes: unknown[] }> = [];
     for (const dt of dates) {
-      const outcomes = await runScheduledFetchForDate(dt, gameId, false);
+      const outcomes = await runScheduledFetchForDate(dt, gameId, {
+        forceRefetch: false,
+        autoConfirm: true,
+      });
       if (outcomes.length > 0) {
         summary.push({ date: dt, outcomes });
       }
@@ -618,9 +739,32 @@ async function startServer() {
   const app = createApp();
 
   if (process.env.NODE_ENV !== 'production') {
+    if (process.env.DISABLE_HMR === undefined) {
+      process.env.DISABLE_HMR = 'true';
+    }
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      plugins: [
+        {
+          name: 'noop-vite-ws-when-hmr-disabled',
+          enforce: 'post',
+          transform(code, id) {
+            if (id.includes('/vite/dist/client/client.mjs')) {
+              const patched = code.replaceAll('await wsTransport.connect(handlers);', 'return;');
+              if (patched !== code) {
+                return { code: patched, map: null };
+              }
+            }
+            return null;
+          },
+        },
+      ],
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: false,
+        watch: null,
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -638,6 +782,7 @@ async function startServer() {
     console.log(
       `iBill Lotto server listening on http://localhost:${PORT} (loaded ${csvSummary.importedRows} historical draws, ${csvSummary.duplicateRowsSkipped} duplicates skipped)`
     );
+    startAutoFetchScheduler();
   });
 }
 

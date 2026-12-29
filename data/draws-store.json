@@ -1,0 +1,110 @@
+{
+  "superlotto649_2026-12-27": {
+    "id": "superlotto649_2026-12-27",
+    "gameId": "superlotto649",
+    "date": "2026-12-27",
+    "drawOrder": [
+      33,
+      1,
+      44,
+      46,
+      12,
+      16
+    ],
+    "sorted": [
+      1,
+      12,
+      16,
+      33,
+      44,
+      46
+    ],
+    "status": "confirmed",
+    "source": "gma_game",
+    "sourceUrl": "https://www.gmanetwork.com/news/lotto/results/superlotto649-december-27-2026/",
+    "fetchedAt": "2026-12-28T15:56:33.163Z",
+    "confirmedAt": "2026-12-28T15:56:33.163Z",
+    "confirmedBy": "auto_gma_fetcher"
+  },
+  "ultralotto658_2026-12-27": {
+    "id": "ultralotto658_2026-12-27",
+    "gameId": "ultralotto658",
+    "date": "2026-12-27",
+    "drawOrder": [
+      36,
+      15,
+      43,
+      42,
+      50,
+      2
+    ],
+    "sorted": [
+      2,
+      15,
+      36,
+      42,
+      43,
+      50
+    ],
+    "status": "confirmed",
+    "source": "gma_game",
+    "sourceUrl": "https://www.gmanetwork.com/news/lotto/results/ultralotto658-december-27-2026/",
+    "fetchedAt": "2026-12-28T15:56:33.890Z",
+    "confirmedAt": "2026-12-28T15:56:33.890Z",
+    "confirmedBy": "auto_gma_fetcher"
+  },
+  "megalotto645_2026-12-28": {
+    "id": "megalotto645_2026-12-28",
+    "gameId": "megalotto645",
+    "date": "2026-12-28",
+    "drawOrder": [
+      18,
+      2,
+      4,
+      27,
+      10,
+      41
+    ],
+    "sorted": [
+      2,
+      4,
+      10,
+      18,
+      27,
+      41
+    ],
+    "status": "confirmed",
+    "source": "gma_game",
+    "sourceUrl": "https://www.gmanetwork.com/news/lotto/results/megalotto645-december-28-2026/",
+    "fetchedAt": "2026-12-28T15:56:34.511Z",
+    "confirmedAt": "2026-12-28T15:56:34.511Z",
+    "confirmedBy": "auto_gma_fetcher"
+  },
+  "grandlotto655_2026-12-28": {
+    "id": "grandlotto655_2026-12-28",
+    "gameId": "grandlotto655",
+    "date": "2026-12-28",
+    "drawOrder": [
+      36,
+      5,
+      24,
+      15,
+      53,
+      17
+    ],
+    "sorted": [
+      5,
+      15,
+      17,
+      24,
+      36,
+      53
+    ],
+    "status": "confirmed",
+    "source": "gma_game",
+    "sourceUrl": "https://www.gmanetwork.com/news/lotto/results/grandlotto655-december-28-2026/",
+    "fetchedAt": "2026-12-28T15:56:34.628Z",
+    "confirmedAt": "2026-12-28T15:56:34.628Z",
+    "confirmedBy": "auto_gma_fetcher"
+  }
+}

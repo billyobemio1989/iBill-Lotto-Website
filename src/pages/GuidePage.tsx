@@ -43,12 +43,12 @@ export function GuidePage() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <section className="border border-zinc-800 bg-zinc-900/30 rounded-2xl p-5 space-y-2.5">
-          <h2 className="text-base font-semibold text-zinc-100">01. Result fetching & verification</h2>
+          <h2 className="text-base font-semibold text-zinc-100">01. Automated result fetching</h2>
           <p className="text-sm text-zinc-400 leading-relaxed">
-            Scheduled server checks run at 9:30, 10:30, and 11:30 PM Manila via a secret-protected endpoint against GMA News Online using a fixed host, strict date validation, no redirects, a 5-second timeout, and a response size cap.
+            A built-in background task automatically fetches official draw results from GMA News Online after each 9:00 PM Manila draw (with automatic retries through midnight and hourly catch-up) using a fixed host, strict date validation, no redirects, a 5-second timeout, and a response size cap.
           </p>
           <p className="text-sm text-zinc-400 leading-relaxed">
-            Every new fetch enters as pending. An admin compares it with{' '}
+            Valid fetched results are automatically saved as confirmed and immediately matched against your saved and generated combinations in My Tickets. You can cross-check any draw on{' '}
             <a
               href={PCSO_VERIFY_URL}
               target="_blank"
@@ -57,8 +57,8 @@ export function GuidePage() {
             >
               PCSO Search
               <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-            </a>{' '}
-            before confirming. Only confirmed draws count toward ticket matching and statistics. Holiday no-result days are handled normally without guessing numbers.
+            </a>
+            . Holiday no-result days are handled normally without guessing numbers.
           </p>
         </section>
 
@@ -75,7 +75,7 @@ export function GuidePage() {
         <section className="border border-zinc-800 bg-zinc-900/30 rounded-2xl p-5 space-y-2.5">
           <h2 className="text-base font-semibold text-zinc-100">03. Privacy & Firestore security</h2>
           <p className="text-sm text-zinc-400 leading-relaxed">
-            Tickets are stored under your private user path. Firestore security rules enforce that each signed-in user can read or modify only their own tickets, and only verified admin accounts can confirm or edit draw results.
+            Tickets are stored under your private user path. Firestore security rules enforce that each signed-in user can read or modify only their own tickets.
           </p>
           <p className="text-sm text-zinc-400 leading-relaxed">
             Pool locks (one pool per game per 24 hours) are enforced both by the server and by Firestore rules checking server timestamps.
@@ -83,15 +83,15 @@ export function GuidePage() {
         </section>
 
         <section className="border border-zinc-800 bg-zinc-900/30 rounded-2xl p-5 space-y-2.5">
-          <h2 className="text-base font-semibold text-zinc-100">04. Cloud Scheduler setup</h2>
+          <h2 className="text-base font-semibold text-zinc-100">04. Cloud Scheduler setup (optional)</h2>
           <p className="text-sm text-zinc-400 leading-relaxed">
-            Configure Cloud Scheduler to send a POST request to <span className="font-mono text-zinc-200 break-all">/api/cron/fetch-scheduled</span> with <span className="font-mono text-zinc-200">Authorization: Bearer &lt;SCHEDULER_SECRET&gt;</span> at:
+            To trigger fetches even if the server scales down when idle, configure Cloud Scheduler to POST to <span className="font-mono text-zinc-200 break-all">/api/cron/fetch-scheduled</span> with <span className="font-mono text-zinc-200">Authorization: Bearer &lt;SCHEDULER_SECRET&gt;</span> at:
           </p>
           <div className="font-mono text-xs text-amber-200/90 bg-zinc-950 border border-zinc-800 rounded-xl p-3">
             30 21,22,23 * * *  (Asia/Manila)
           </div>
           <p className="text-xs text-zinc-500">
-            Already confirmed or pending draws for the same date are automatically skipped.
+            Already confirmed draws for the same date are automatically skipped.
           </p>
         </section>
       </div>

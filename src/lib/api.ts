@@ -1,25 +1,39 @@
 import { auth } from './firebase.ts';
 
-export async function apiFetch<T>(
+async function performFetch(
   path: string,
-  options: RequestInit & { requireAuth?: boolean } = {}
-): Promise<T> {
+  options: RequestInit,
+  forceRefreshToken: boolean
+): Promise<Response> {
   const headers = new Headers(options.headers || {});
   if (options.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
   const currentUser = auth.currentUser;
   if (currentUser) {
-    const token = await currentUser.getIdToken();
+    const token = await currentUser.getIdToken(forceRefreshToken);
     headers.set('Authorization', `Bearer ${token}`);
-  } else if (options.requireAuth) {
+  }
+  return fetch(path, { ...options, headers });
+}
+
+export async function apiFetch<T>(
+  path: string,
+  options: RequestInit & { requireAuth?: boolean } = {}
+): Promise<T> {
+  const { requireAuth: mustAuth, ...fetchOptions } = options;
+  const currentUser = auth.currentUser;
+  if (!currentUser && mustAuth) {
     throw new Error('Please sign in with Google first.');
   }
 
-  const res = await fetch(path, {
-    ...options,
-    headers,
-  });
+  let res = await performFetch(path, fetchOptions, false);
+
+  // Retry once with a force-refreshed ID token on 401/403 so stale cached tokens cannot block verified admins
+  if (currentUser && (res.status === 401 || res.status === 403)) {
+    res = await performFetch(path, fetchOptions, true);
+  }
+
   const text = await res.text();
   let json: unknown = {};
   try {

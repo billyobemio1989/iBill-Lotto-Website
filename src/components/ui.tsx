@@ -75,7 +75,7 @@ export function GameSelector({
 }) {
   return (
     <div
-      className="flex items-center gap-1 p-1 bg-zinc-900 border border-zinc-800 rounded-xl overflow-x-auto max-w-full"
+      className="flex flex-wrap sm:flex-nowrap items-center gap-1 p-1 bg-zinc-900 border border-zinc-800 rounded-xl overflow-x-auto max-w-full"
       role="tablist"
       aria-label="Filter by lotto game"
     >
@@ -85,13 +85,14 @@ export function GameSelector({
           role="tab"
           aria-selected={value === 'all'}
           onClick={() => onChange('all')}
-          className={`min-h-[40px] px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+          className={`min-h-[38px] px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
             value === 'all'
               ? 'bg-amber-500 text-zinc-950 font-semibold'
               : 'text-zinc-400 hover:text-zinc-100'
           }`}
         >
-          {allLabel}
+          <span className="sm:hidden">All</span>
+          <span className="hidden sm:inline">{allLabel}</span>
         </button>
       )}
       {GAME_LIST.map((game) => {
@@ -103,7 +104,7 @@ export function GameSelector({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(game.id)}
-            className={`min-h-[40px] px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 transition-colors cursor-pointer tabular-nums ${
+            className={`min-h-[38px] px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 transition-colors cursor-pointer tabular-nums ${
               active
                 ? 'bg-amber-500 text-zinc-950 font-semibold'
                 : 'text-zinc-400 hover:text-zinc-100'

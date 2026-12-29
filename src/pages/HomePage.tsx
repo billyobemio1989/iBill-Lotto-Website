@@ -53,7 +53,6 @@ interface HomePageProps {
   loading: boolean;
   error: string | null;
   onNavigate: (route: PageRoute) => void;
-  isAdmin: boolean;
 }
 
 export function HomePage({
@@ -61,7 +60,6 @@ export function HomePage({
   loading,
   error,
   onNavigate,
-  isAdmin,
 }: HomePageProps) {
   if (loading) {
     return (
@@ -138,20 +136,8 @@ export function HomePage({
           <h2 className="text-lg sm:text-xl font-semibold text-zinc-100">
             Today&apos;s draws ({todaysGames.length})
           </h2>
-          <div className="text-xs text-zinc-400 flex items-center gap-2">
+          <div className="text-xs text-zinc-400">
             <span>9:00 PM Asia/Manila</span>
-            {isAdmin && overview.pendingCount > 0 && (
-              <>
-                <span aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('results')}
-                  className="text-amber-400 hover:text-amber-300 underline underline-offset-4 cursor-pointer"
-                >
-                  {overview.pendingCount} pending review
-                </button>
-              </>
-            )}
           </div>
         </div>
 
@@ -199,10 +185,10 @@ export function HomePage({
                 ) : pendingToday ? (
                   <div className="space-y-1.5">
                     <div className="text-xs text-amber-300 font-medium">
-                      Fetched · awaiting admin confirmation
+                      Processing today&apos;s result
                     </div>
                     <p className="text-xs text-zinc-400">
-                      Only confirmed results are used for ticket matching and statistics.
+                      Results are saved as confirmed automatically and matched against your saved tickets.
                     </p>
                   </div>
                 ) : (
@@ -211,7 +197,7 @@ export function HomePage({
                       Scheduled for 9:00 PM PHT
                     </div>
                     <p className="text-xs text-zinc-500">
-                      Auto-checked at 9:30, 10:30, and 11:30 PM Manila.
+                      Fetched and confirmed automatically right after the draw.
                     </p>
                   </div>
                 )}

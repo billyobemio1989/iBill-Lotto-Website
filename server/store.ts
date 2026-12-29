@@ -6,14 +6,15 @@ const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DRAWS_FILE = path.join(DATA_DIR, 'draws-store.json');
 const LOCKS_FILE = path.join(DATA_DIR, 'locks-store.json');
 
-function ensureDataDir(): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+function ensureParentDir(filePath: string): void {
+  const dir = path.dirname(filePath);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
   }
 }
 
 function writeJsonAtomic(filePath: string, data: unknown): void {
-  ensureDataDir();
+  ensureParentDir(filePath);
   const tmp = `${filePath}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
   fs.renameSync(tmp, filePath);
@@ -34,9 +35,11 @@ function readJsonSafe<T>(filePath: string, fallback: T): T {
  */
 export class ServerDrawsStore {
   private map: Record<string, DrawRecord>;
+  private readonly filePath: string;
 
-  constructor() {
-    this.map = readJsonSafe<Record<string, DrawRecord>>(DRAWS_FILE, {});
+  constructor(filePath: string = DRAWS_FILE) {
+    this.filePath = filePath;
+    this.map = readJsonSafe<Record<string, DrawRecord>>(this.filePath, {});
   }
 
   get(gameId: GameId, date: string): DrawRecord | null {
@@ -62,7 +65,7 @@ export class ServerDrawsStore {
       };
     }
     this.map[record.id] = record;
-    writeJsonAtomic(DRAWS_FILE, this.map);
+    writeJsonAtomic(this.filePath, this.map);
     return { saved: true, record };
   }
 
@@ -79,7 +82,7 @@ export class ServerDrawsStore {
       };
     }
     this.map[record.id] = record;
-    writeJsonAtomic(DRAWS_FILE, this.map);
+    writeJsonAtomic(this.filePath, this.map);
     return { saved: true, record };
   }
 
@@ -88,7 +91,7 @@ export class ServerDrawsStore {
     const existing = this.map[key];
     if (!existing || existing.status === 'confirmed') return false;
     delete this.map[key];
-    writeJsonAtomic(DRAWS_FILE, this.map);
+    writeJsonAtomic(this.filePath, this.map);
     return true;
   }
 }
@@ -98,9 +101,11 @@ export class ServerDrawsStore {
  */
 export class ServerPoolLockStore {
   private map: Record<string, PoolLockRecord>;
+  private readonly filePath: string;
 
-  constructor() {
-    this.map = readJsonSafe<Record<string, PoolLockRecord>>(LOCKS_FILE, {});
+  constructor(filePath: string = LOCKS_FILE) {
+    this.filePath = filePath;
+    this.map = readJsonSafe<Record<string, PoolLockRecord>>(this.filePath, {});
   }
 
   private key(userId: string, gameId: GameId): string {
@@ -148,7 +153,7 @@ export class ServerPoolLockStore {
       attempts: data.attempts,
     };
     this.map[this.key(userId, gameId)] = record;
-    writeJsonAtomic(LOCKS_FILE, this.map);
+    writeJsonAtomic(this.filePath, this.map);
     return record;
   }
 

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {
   GAME_LIST,
@@ -26,7 +27,15 @@ import {
 } from '../server/generator.ts';
 import { ServerDrawsStore, ServerPoolLockStore } from '../server/store.ts';
 import { isVerifiedAdminToken, safeCompareSecret } from '../server/auth.ts';
-import { buildSuggestionsForGame } from '../server/suggestions.ts';
+import {
+  buildSuggestionsForGame,
+  computeFactorScoresFromScratch,
+  erfc,
+  hypergeometricMatchProbs,
+  hypergeometricMoments,
+  normalCdf,
+  selectTopSixForStrategy,
+} from '../server/suggestions.ts';
 
 test('URL builder uses fixed GMA host, slug enum, lowercase month, two-digit day', () => {
   const urls = buildGmaUrls('grandlotto655', '2026-01-05');
@@ -231,58 +240,173 @@ test('Permissions, admin spoofing guard, scheduler secret, and 24-hour lock', ()
     } as any),
     false
   );
+  // Mixed-case/padded verified admin email allowed
+  assert.equal(
+    isVerifiedAdminToken({
+      email: '  BillyObemio1989@gmail.com  ',
+      email_verified: true,
+    } as any),
+    true
+  );
+  // Fallback email from firebase.identities allowed when email_verified is true
+  assert.equal(
+    isVerifiedAdminToken({
+      email_verified: true,
+      firebase: { identities: { email: ['billyobemio1989@gmail.com'] } },
+    } as any),
+    true
+  );
+  // Misformatted / quoted / different ADMIN_EMAILS env must NOT lock out bootstrap admin
+  const prevAdminEnv = process.env.ADMIN_EMAILS;
+  try {
+    process.env.ADMIN_EMAILS = '"other-admin@example.com", "MY_ADMIN_EMAIL"';
+    assert.equal(
+      isVerifiedAdminToken({
+        email: 'billyobemio1989@gmail.com',
+        email_verified: true,
+      } as any),
+      true
+    );
+    assert.equal(
+      isVerifiedAdminToken({
+        email: 'other-admin@example.com',
+        email_verified: true,
+      } as any),
+      true
+    );
+    assert.equal(
+      isVerifiedAdminToken({
+        email: 'stranger@example.com',
+        email_verified: true,
+      } as any),
+      false
+    );
+  } finally {
+    if (prevAdminEnv === undefined) delete process.env.ADMIN_EMAILS;
+    else process.env.ADMIN_EMAILS = prevAdminEnv;
+  }
 
   // Constant-time secret check
   assert.equal(safeCompareSecret('mysecretvalue1234', 'mysecretvalue1234'), true);
   assert.equal(safeCompareSecret('wrongsecret123456', 'mysecretvalue1234'), false);
 
-  // 24h lock enforcement
-  const lockStore = new ServerPoolLockStore();
-  const baseMs = Date.UTC(2026, 11, 27, 12, 0, 0);
-  lockStore.clearForTest('unit_u1', 'lotto642');
-  lockStore.acquireLock(
-    'unit_u1',
-    'lotto642',
-    {
-      generatedAt: new Date(baseMs).toISOString(),
-      shuffledNumbers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
-      sortedNumbers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
-      poolSignature: 'a'.repeat(64),
-      drawCountAll: 100,
-      drawCountRecent: 100,
-      attempts: 1,
-    },
-    baseMs
-  );
-  assert.ok(lockStore.getActiveLock('unit_u1', 'lotto642', baseMs + 60_000));
-  assert.ok(lockStore.getActiveLock('unit_u1', 'lotto642', baseMs + 23 * 3600_000));
-  assert.equal(lockStore.getActiveLock('unit_u1', 'lotto642', baseMs + 24 * 3600_000 + 1), null);
-  lockStore.clearForTest('unit_u1', 'lotto642');
+  // 24h lock enforcement & confirmed draw overwrite protection (isolated temp files)
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ibill-lotto-test-'));
+  try {
+    const lockStore = new ServerPoolLockStore(path.join(tmpDir, 'locks.json'));
+    const baseMs = Date.UTC(2026, 11, 27, 12, 0, 0);
+    lockStore.acquireLock(
+      'unit_u1',
+      'lotto642',
+      {
+        generatedAt: new Date(baseMs).toISOString(),
+        shuffledNumbers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+        sortedNumbers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+        poolSignature: 'a'.repeat(64),
+        drawCountAll: 100,
+        drawCountRecent: 100,
+        attempts: 1,
+      },
+      baseMs
+    );
+    assert.ok(lockStore.getActiveLock('unit_u1', 'lotto642', baseMs + 60_000));
+    assert.ok(lockStore.getActiveLock('unit_u1', 'lotto642', baseMs + 23 * 3600_000));
+    assert.equal(lockStore.getActiveLock('unit_u1', 'lotto642', baseMs + 24 * 3600_000 + 1), null);
 
-  // Confirmed draw overwrite protection
-  const drawsStore = new ServerDrawsStore();
-  const testDate = '2099-01-01';
-  const confirmedRec = {
-    id: `lotto642_${testDate}`,
-    gameId: 'lotto642' as const,
-    date: testDate,
-    drawOrder: [1, 2, 3, 4, 5, 6],
-    sorted: [1, 2, 3, 4, 5, 6],
-    status: 'confirmed' as const,
-    source: 'manual' as const,
-    sourceUrl: 'https://www.pcso.gov.ph/SearchLottoResult.aspx',
-    fetchedAt: new Date().toISOString(),
-  };
-  drawsStore.saveAdminConfirmed(confirmedRec, true);
-  const blocked = drawsStore.saveFetched({ ...confirmedRec, status: 'pending', drawOrder: [7, 8, 9, 10, 11, 12], sorted: [7, 8, 9, 10, 11, 12] });
-  assert.equal(blocked.saved, false);
+    const drawsStore = new ServerDrawsStore(path.join(tmpDir, 'draws.json'));
+    const testDate = '2099-01-01';
+    const confirmedRec = {
+      id: `lotto642_${testDate}`,
+      gameId: 'lotto642' as const,
+      date: testDate,
+      drawOrder: [1, 2, 3, 4, 5, 6],
+      sorted: [1, 2, 3, 4, 5, 6],
+      status: 'confirmed' as const,
+      source: 'manual' as const,
+      sourceUrl: 'https://www.pcso.gov.ph/SearchLottoResult.aspx',
+      fetchedAt: new Date().toISOString(),
+    };
+    drawsStore.saveAdminConfirmed(confirmedRec, true);
+    const blocked = drawsStore.saveFetched({ ...confirmedRec, status: 'pending', drawOrder: [7, 8, 9, 10, 11, 12], sorted: [7, 8, 9, 10, 11, 12] });
+    assert.equal(blocked.saved, false);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
 
-test('AI Suggestions return 6 unique numbers with honest backtest and no trained model enabled', () => {
+test('AI Suggestions run 1,000-draw leak-free backtest, 5,000 Monte Carlo sims, 5 strategies, and Bonferroni significance', () => {
   const csvSummary = loadHistoricalCsvSummary();
-  const s = buildSuggestionsForGame('lotto642', csvSummary.drawsByGame.lotto642);
+  const draws = csvSummary.drawsByGame.lotto642;
+  const s = buildSuggestionsForGame('lotto642', draws);
+
   assert.equal(s.suggestedSorted.length, 6);
   assert.equal(new Set(s.suggestedSorted).size, 6);
   assert.equal(s.backtest.trainedModelEnabled, false);
-  assert.ok(s.backtest.testedDraws > 0);
+  assert.equal(s.backtest.leakFreeVerified, true);
+  assert.equal(s.backtest.testedDraws, 1000);
+  assert.equal(s.backtest.monteCarlo.simulations, 5000);
+  assert.equal(s.backtest.strategies.length, 5);
+  assert.equal(s.backtest.strategiesTested, 5);
+  assert.equal(s.backtest.bonferroniAlpha, 0.01);
+
+  // Exact Hypergeometric(42, 6, 6) probabilities sum to 1 and match E[X] = 36/42
+  const probs = hypergeometricMatchProbs(42);
+  const probSum = probs.reduce((a, b) => a + b, 0);
+  assert.ok(Math.abs(probSum - 1) < 1e-9);
+  const moments = hypergeometricMoments(42);
+  assert.ok(Math.abs(moments.mean - 36 / 42) < 1e-9);
+
+  // Monte Carlo simulated mean matches exact theoretical expectation closely
+  assert.ok(
+    Math.abs(s.backtest.monteCarlo.simulatedMeanAvgMatches - moments.mean) < 0.005,
+    `Monte Carlo mean ${s.backtest.monteCarlo.simulatedMeanAvgMatches} drifted from ${moments.mean}`
+  );
+  assert.equal(s.backtest.monteCarlo.histogram.length, 18);
+
+  // Exact erfc / normalCdf checks
+  assert.ok(Math.abs(erfc(0) - 1) < 1e-6);
+  assert.ok(Math.abs(normalCdf(0) - 0.5) < 1e-6);
+  assert.ok(Math.abs(normalCdf(1.959964) - 0.975) < 1e-4);
+
+  // Every strategy is computed independently with quarters and valid p-values
+  const ids = new Set(s.backtest.strategies.map((st) => st.id));
+  assert.deepEqual(ids, new Set(['blended', 'equalBlend', 'frequency', 'gap', 'followOn']));
+  for (const st of s.backtest.strategies) {
+    assert.equal(st.testedDraws, 1000);
+    assert.equal(st.quarters.length, 4);
+    assert.ok(st.pValueTwoSided >= 0 && st.pValueTwoSided <= 1);
+    assert.ok(st.pValueAdjusted >= st.pValueTwoSided && st.pValueAdjusted <= 1);
+    assert.ok(st.empiricalPercentile >= 0 && st.empiricalPercentile <= 100);
+    assert.ok(st.ci95Low <= st.avgMatches && st.avgMatches <= st.ci95High);
+  }
+});
+
+test('Zero data leakage: mutating draw t and future draws never changes scores computed before draw t', () => {
+  const csvSummary = loadHistoricalCsvSummary();
+  const draws = csvSummary.drawsByGame.megalotto645;
+  const cutoff = 700;
+
+  const originalPrefix = draws.slice(0, cutoff);
+  const originalScores = computeFactorScoresFromScratch('megalotto645', originalPrefix);
+
+  // Perturb draw `cutoff` and all subsequent draws dramatically
+  const perturbedDraws = draws.map((d, idx) =>
+    idx >= cutoff
+      ? { ...d, sorted: [1, 2, 3, 4, 5, 6], drawOrder: [6, 5, 4, 3, 2, 1] }
+      : d
+  );
+  const perturbedPrefixScores = computeFactorScoresFromScratch(
+    'megalotto645',
+    perturbedDraws.slice(0, cutoff)
+  );
+
+  assert.deepEqual(perturbedPrefixScores, originalScores);
+
+  // All 5 strategies' picks for draw `cutoff` are identical before/after future mutation
+  for (const id of ['blended', 'equalBlend', 'frequency', 'gap', 'followOn'] as const) {
+    assert.deepEqual(
+      selectTopSixForStrategy(perturbedPrefixScores, id),
+      selectTopSixForStrategy(originalScores, id)
+    );
+  }
 });

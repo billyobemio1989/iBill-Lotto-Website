@@ -39,7 +39,7 @@ const DESKTOP_NAV: Array<{ id: PageRoute; label: string }> = [
 ];
 
 function AppShell() {
-  const { user, isAdmin, signIn, signOut, authError } = useAuth();
+  const { user, signIn, signOut, authError } = useAuth();
   const [route, setRoute] = useState<PageRoute>(() => {
     const hash = window.location.hash.replace('#', '') as PageRoute;
     const valid: PageRoute[] = ['home', 'results', 'generate', 'tickets', 'odds', 'suggestions', 'guide'];
@@ -199,22 +199,16 @@ function AppShell() {
             loading={loadingOverview}
             error={overviewError}
             onNavigate={navigate}
-            isAdmin={isAdmin}
           />
         )}
-        {route === 'results' && (
-          <ResultsPage
-            defaultManilaDate={manilaDate}
-            onDataChanged={() => void loadOverview()}
-          />
-        )}
+        {route === 'results' && <ResultsPage />}
         {route === 'generate' && (
           <GeneratePage
             defaultManilaDate={manilaDate}
             onNavigateTickets={() => navigate('tickets')}
           />
         )}
-        {route === 'tickets' && <TicketsPage defaultManilaDate={manilaDate} />}
+        {route === 'tickets' && <TicketsPage />}
         {route === 'odds' && <OddsPage />}
         {route === 'suggestions' && <SuggestionsPage />}
         {route === 'guide' && <GuidePage />}
